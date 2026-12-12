@@ -3,20 +3,15 @@
 #include "qe_input_parser.h"
 
 TEST (PhononH0, Velocity) {
-//int main() {
+
   Context context;
   context.setPhFC2FileName("../test/data/444_silicon.fc");
   context.setSumRuleFC2("simple");
 
-  auto tup = QEParser::parsePhHarmonic(context);
-  auto crystal = std::get<0>(tup);
-  auto phononH0 = std::get<1>(tup);
+  auto [crystal, phononH0] = QEParser::parsePhHarmonic(context);
 
   // now, let's create a fine mesh
-
-  Eigen::Vector3i qMesh;
-  qMesh << 40, 40, 40;
-  Points points(crystal, qMesh);
+  Points points(crystal, {40,40,40});
 
   // pick a point close to gamma and get energies/velocities
   int iq = 1;
@@ -76,28 +71,20 @@ TEST (WannierH0, Velocity) {
   Eigen::MatrixXd atomicPositions(2,3);
   atomicPositions.row(0) << 0., 0., 0.;
   atomicPositions.row(1) << 1.34940, 1.34940, 1.34940;
-  Eigen::VectorXi atomicSpecies(2);
-  atomicSpecies(0) = 0;
-  atomicSpecies(1) = 0;
-  std::vector<std::string> speciesNames;
-  speciesNames.emplace_back("Si");
   context.setInputAtomicPositions(atomicPositions);
-  context.setInputAtomicSpecies(atomicSpecies);
-  context.setInputSpeciesNames(speciesNames);
+  context.setInputAtomicSpecies(Eigen::VectorXi{{0,0}});
+  context.setInputSpeciesNames({"Si"});
 
   // read electron hamiltonian
-  auto tup = QEParser::parseElHarmonicWannier(context);
-  auto crystal = std::get<0>(tup);
-  auto electronH0 = std::get<1>(tup);
+  auto [crystal,electronH0] = QEParser::parseElHarmonicWannier(context);
 
   // gamma point
-  Eigen::Vector3d k1;
-  k1.setZero();
+  Eigen::Vector3d k1 = Eigen::Vector3d::Zero();
 
   // build a point close to gamma point
   double deltaK = 0.00025;
-  Eigen::Vector3d k2;
-  k2 << deltaK, 0., 0.;
+  Eigen::Vector3d k2 = {deltaK, 0.,0.};
+
   auto v2 = electronH0.diagonalizeVelocityFromCoordinates(k2);
 
   auto tup1 = electronH0.diagonalizeFromCoordinates(k1);
@@ -132,19 +119,12 @@ TEST (WannierH0, Velocity2) {
   Eigen::MatrixXd atomicPositions(2,3);
   atomicPositions.row(0) << 0., 0., 0.;
   atomicPositions.row(1) << 1.34940, 1.34940, 1.34940;
-  Eigen::VectorXi atomicSpecies(2);
-  atomicSpecies(0) = 0;
-  atomicSpecies(1) = 0;
-  std::vector<std::string> speciesNames;
-  speciesNames.emplace_back("Si");
   context.setInputAtomicPositions(atomicPositions);
-  context.setInputAtomicSpecies(atomicSpecies);
-  context.setInputSpeciesNames(speciesNames);
+  context.setInputAtomicSpecies(Eigen::VectorXi{{0,0}});
+  context.setInputSpeciesNames({"Si"});
 
   // read electron hamiltonian
-  auto tup = QEParser::parseElHarmonicWannier(context);
-  auto crystal = std::get<0>(tup);
-  auto electronH0 = std::get<1>(tup);
+  auto [crystal, electronH0] = QEParser::parseElHarmonicWannier(context);
 
   // pick a k-point
   Eigen::Vector3d k1;
@@ -157,8 +137,7 @@ TEST (WannierH0, Velocity2) {
 
     double deltaK = 0.0001;
 
-    Eigen::Vector3d k1PlusDelta;
-    k1PlusDelta = k1;
+    Eigen::Vector3d k1PlusDelta = k1;
     k1PlusDelta(iCart) += deltaK;
 
     auto tup1 = electronH0.diagonalizeFromCoordinates(k1);

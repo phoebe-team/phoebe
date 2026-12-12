@@ -16,16 +16,11 @@ TEST(TetrahedronTest, Normalization) {
 
   context.setUseSymmetries(true);
 
-  auto tup = QEParser::parsePhHarmonic(context);
-  auto crystal = std::get<0>(tup);
-  auto h0 = std::get<1>(tup);
+  auto [crystal, h0] = QEParser::parsePhHarmonic(context);
 
   // setup parameters for active band structure creation
-  Eigen::Vector3i qMesh;
-  qMesh << 15, 15, 15;
-  Points points(crystal, qMesh);
-  bool withVelocities = false;
-  bool withEigenvectors = false;
+  Points points(crystal, {15,15,15});
+  bool withVelocities = false, withEigenvectors = false;
   auto fullBandStructure = h0.populate(points, withVelocities,
                                    withEigenvectors,false);
 

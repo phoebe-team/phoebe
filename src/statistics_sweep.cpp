@@ -7,13 +7,12 @@
 #include "utilities.h"
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
 
 StatisticsSweep::StatisticsSweep(Context &context,
                                  FullBandStructure *fullBandStructure)
-    : particle(fullBandStructure != nullptr ? fullBandStructure->getParticle()
+                                            : particle(fullBandStructure != nullptr ? fullBandStructure->getParticle()
                                             : Particle(Particle::phonon)),
-      isDistributed(fullBandStructure != nullptr
+                          isDistributed(fullBandStructure != nullptr
                         ? fullBandStructure->getIsDistributed()
                         : false) {
 
@@ -66,18 +65,16 @@ StatisticsSweep::StatisticsSweep(Context &context,
 
     volume = fullBandStructure->getPoints().getCrystal().getVolumeUnitCell();
 
-    // flatten the energies (easier to work with)
-    numPoints = fullBandStructure->getNumPoints();// local # of points
+    // flatten the energies (easier to work with), using getNumPoints for local # of points
     numBands = fullBandStructure->getNumBands();
-    energies.resize(numBands * numPoints);
+    std::vector<double> energies(numBands * fullBandStructure->getNumPoints());
 
     // this is written to handle a distributed band structure. It is important
     // to use the getStateIndices method, because getEnergy(stateIndex) expects
     // a global energies idx, and looping over getNumStates will only cover
     // [0,numLocalStates]. getStateIndices provides a list of global state
     // indices which belong to this process.
-    std::vector<std::tuple<WavevectorIndex, BandIndex>> stateList =
-        fullBandStructure->getLocalEnergyStateIndices();
+    auto stateList = fullBandStructure->getLocalEnergyStateIndices();
     #pragma omp parallel for
     for (int is = 0; is < fullBandStructure->getNumStates(); is++) {
       auto isk = std::get<0>(stateList[is]);
@@ -92,41 +89,20 @@ StatisticsSweep::StatisticsSweep(Context &context,
     // i.e. we define the number of filled bands and the fermi energy
     occupiedStates = context.getNumOccupiedStates();
 
-    // fermi level is set, but not occupied states 
+    // fermi level is set, but not occupied states
     if (std::isnan(occupiedStates)) { // || !std::isnan(fermiLevel)) {
-      // in this case we try to compute it from the Fermi-level
+      // in this case we try to comint mapute it from the Fermi-level
       fermiLevel = context.getFermiLevel();
       if (std::isnan(fermiLevel)) {
         Error("Must provide either the Fermi level or the number of"
               " occupied states");
       }
+      occupiedStates = numElec(fermiLevel, 0., energies);
 
-      // NOTE: the intel compiler has trouble compiling omp reductions
-      // so, we do the reduction "manually"
-      occupiedStates = 0.;
-      #pragma omp parallel
-      {
-    	  double occupiedStatesPrivate = 0.;
-      	#pragma omp for
-	      for (int is = 0; is < fullBandStructure->getNumStates(); is++) {
-	        if (energies[is] < fermiLevel) {
-	          occupiedStatesPrivate += 1.;
-	        }
-	    }
-	    #pragma omp critical
-	    occupiedStates += occupiedStatesPrivate;
-      }
-
-      occupiedStates /= double(numPoints);
-      if (isDistributed) {
-        mpi->allReduceSum(&occupiedStates);
-      }
     } else {
 
       // TODO we would need to change this for a spin pol calculation !
       occupiedStates /= spinFactor;
-
-      //if(mpi->mpiHead()) std::cout << "number of occupied states " << occupiedStates << std::endl;
 
       // initial guess for chemical potential will be Ef
       // if distributed, all processes need this guess
@@ -138,7 +114,7 @@ StatisticsSweep::StatisticsSweep(Context &context,
         fermiLevel = eSum / double(numBands * numPoints);
       }
       // refine this guess at zero temperature and zero doping
-      fermiLevel = findChemicalPotentialFromDoping(0., 0.);
+      fermiLevel = findChemicalPotentialFromDoping(0., 0., energies);
     }
 
     // load input sweep parameters
@@ -185,7 +161,7 @@ StatisticsSweep::StatisticsSweep(Context &context,
         for (int id = 0; id < nDop; id++) {
           double temp = temperatures(it);
           double doping = dopings(id);
-          double chemPot = findChemicalPotentialFromDoping(doping, temp);
+          double chemPot = findChemicalPotentialFromDoping(doping, temp, energies);
 
           int iCalc = compress2Indices(it, id, nTemp, nDop);
           calcTable(iCalc, 0) = temp;
@@ -202,7 +178,7 @@ StatisticsSweep::StatisticsSweep(Context &context,
         for (int imu = 0; imu < nChemPot; imu++) {
           double temp = temperatures(it);
           double chemPot = chemicalPotentials(imu);
-          double doping = findDopingFromChemicalPotential(chemPot, temp);
+          double doping = findDopingFromChemicalPotential(chemPot, temp, energies);
 
           int iCalc = compress2Indices(it, imu, nTemp, nChemPot);
           calcTable(iCalc, 0) = temp;
@@ -222,60 +198,29 @@ StatisticsSweep::StatisticsSweep(Context &context,
   Kokkos::Profiling::popRegion();
 }
 
-// copy constructor
-StatisticsSweep::StatisticsSweep(const StatisticsSweep &that)
-    : particle(that.particle) {
-  numCalculations = that.numCalculations;
-  infoCalculations = that.infoCalculations;
-  nTemp = that.nTemp;
-  nChemPot = that.nChemPot;
-  nDop = that.nDop;
-}
+double StatisticsSweep::numElec(const double &chemPot, const double &temp, const std::vector<double>& energies) {
 
-// copy assignment
-StatisticsSweep &StatisticsSweep::operator=(const StatisticsSweep &that) {
-  if (this != &that) {
-    particle = that.particle;
-    numCalculations = that.numCalculations;
-    infoCalculations = that.infoCalculations;
-    nTemp = that.nTemp;
-    nChemPot = that.nChemPot;
-    nDop = that.nDop;
-  }
-  return *this;
-}
-
-double StatisticsSweep::fPop(const double &chemPot, const double &temp) {
-  // fPop = 1/NK \sum_\mu FermiDirac(\mu) - N
-  // Note that I don`t normalize the integral, which is the same thing I did
-  // for computing the particle number
-
-  double fPop_ = 0.;
+  // numElec = 1/NK \sum_\mu FermiDirac(\mu) - N
+  double numElec = 0.;
   int numStates = int(energies.size());
-  #pragma omp parallel
-  {
-    double fPopPrivate = 0.;
-    #pragma omp for
-    for (int is = 0; is < numStates; is++) {
-      double x = energies[is];
-      fPopPrivate += particle.getPopulation(x, temp, chemPot);
-      }
-    #pragma omp critical
-    fPop_ += fPopPrivate;
+
+  #pragma omp parallel for reduction(+:numElec)
+  for (int is = 0; is < numStates; is++) {
+    //double x = energies[is];
+    numElec += particle.getPopulation(energies[is], temp, chemPot);
   }
+  numElec /= double(numPoints);
 
   // in the distributed case, this needs to be summed over all processes,
   // and also needs to be available to all processes for calculation of next
   // iteration's chem potential
-  if (isDistributed) mpi->allReduceSum(&fPop_);
-  fPop_ /= double(numPoints);
-  fPop_ = numElectronsDoped - fPop_;
-  return fPop_;
+  if (isDistributed) mpi->allReduceSum(&numElec);
+  return numElec;
 }
 
 double
 StatisticsSweep::findChemicalPotentialFromDoping(const double &doping,
-                                                 const double &temperature) {
+                                                 const double &temperature, const std::vector<double>& energies) {
   // given the carrier concentration, finds the fermi energy
   // temperature is set inside glob
   // To find fermi energy, I must find the root of \sum_s f(s) - N = 0
@@ -287,6 +232,8 @@ StatisticsSweep::findChemicalPotentialFromDoping(const double &doping,
   // doping > 0 means p-doping (fermi level in the valence band)
 
   numElectronsDoped = occupiedStates - doping * volume * pow(distanceBohrToCm, 3) / spinFactor;
+
+  std::cout << "num el doped " << numElectronsDoped << std::endl;
 
   // bisection method: I need to find the root of N - \int fermi dirac = 0
   // initial guess
@@ -310,39 +257,40 @@ StatisticsSweep::findChemicalPotentialFromDoping(const double &doping,
   // if we are looking for the fermi level at T=0 and n=0, we have a corner case
   // when we have completely empty bands or completely full bands.
   if (doping == 0. && temperature == 0.) {// case of computing fermi level
+
+    std::cout << "doping temperature " <<std::endl;
+
     if (numElectronsDoped == 0.) {
       if(energies.size() > 0) fermiLevel = *min_element(energies.begin(), energies.end());
-      chemicalPotential = fermiLevel;
-      return chemicalPotential;
+      return fermiLevel;
     } else if (numElectronsDoped == float(numBands)) {
       if(energies.size() > 0) fermiLevel = *max_element(energies.begin(), energies.end());
-      chemicalPotential = fermiLevel;
-      return chemicalPotential;
+      return fermiLevel;
     }
   }
 
-  double aX = 0; double bX = 0;
+  double mu_X1 = 0, mu_X2 = 0;
   // if this is a weird case where this processor has zero
   // states, the below lines will cause a seg fault
   if(energies.size() > 0) {
     // I choose the following (generous) boundaries
-    aX = *min_element(energies.begin(), energies.end()) - 1.;
-    bX = *max_element(energies.begin(), energies.end()) + 1.;
+    mu_X1 = *min_element(energies.begin(), energies.end()) - 1.;
+    mu_X2 = *max_element(energies.begin(), energies.end()) + 1.;
     // note: +-1 Ry = 13 eV should work for most dopings and temperatures,
     // even in corner cases
   }
 
   // if energies are distributed, each process needs to have the global
-  // minimum and maximum of the energies
+  // minimum and maximum of the energies. These are guesses for mu
   if (isDistributed) {
-    mpi->allReduceMin(&aX);
-    mpi->allReduceMax(&bX);
+    mpi->allReduceMin(&mu_X1);
+    mpi->allReduceMax(&mu_X2);
   }
-  double aY = fPop(aX, temperature);
-  double bY = fPop(bX, temperature);
+  double nElec_Y1 = numElectronsDoped - numElec(mu_X1, temperature, energies);
+  double nElec_Y2 = numElectronsDoped - numElec(mu_X2, temperature, energies);
 
   // check if starting values are bad
-  if (sgn(aY) == sgn(bY)) {
+  if (sgn(nElec_Y1) == sgn(nElec_Y2)) {
     Error("Something is wrong with the boundary limits for mu determination bisection method.");
   }
 
@@ -351,48 +299,33 @@ StatisticsSweep::findChemicalPotentialFromDoping(const double &doping,
       Error("Max iteration reached without finding mu.");
     }
     // x value is midpoint of prior values
-    double cX = (aX + bX) / 2.;
-    double cY = fPop(cX, temperature);
+    double mu_X_mid = (mu_X1 + mu_X2) / 2.;
+    double nElec_Y_mid = numElectronsDoped - numElec(mu_X_mid, temperature, energies);
 
     // exit condition: the guess is exact or didn't change much
-    if ((cY == 0.) || (abs(bX - aX) < 1.0e-8)) {
-      chemicalPotential = cX;
-      break;// go out of the loop
+    if ((nElec_Y_mid == 0.) || (abs(mu_X2 - mu_X1) < precision)) {
+      chemicalPotential = mu_X_mid;
+      break;
     }
 
     // check the sign
-    if (sgn(cY) == sgn(aY)) {
-      aX = cX;
+    if (sgn(nElec_Y_mid) == sgn(nElec_Y1)) {
+      mu_X1 = mu_X_mid;
     } else {
-      bX = cX;
+      mu_X2 = mu_X_mid;
     }
   }
   return chemicalPotential;
 }
 
 double StatisticsSweep::findDopingFromChemicalPotential(
-    const double &chemicalPotential, const double &temperature) {
+    const double &chemicalPotential, const double &temperature, const std::vector<double>& energies) {
 
-  double fPop = 0.;
-  int numStates = int(energies.size());
-  #pragma omp parallel
-  {
-    double fPopPrivate = 0.;
-    #pragma omp for
-    for (int is = 0; is < numStates; is++) {
-      double x = energies[is];
-      fPopPrivate += particle.getPopulation(x, temperature, chemicalPotential);
-    }
-    #pragma omp critical
-    fPop += fPopPrivate;
-  }
+  // here we save doping in 1/cm^3 because doping is never used
+  // internally for calculations, with the exception of converting sigma->mu at the very end.
+  // this is only for printing to file later.
 
-  if (isDistributed) mpi->allReduceSum(&fPop);
-  fPop /= double(numPoints);
-  double doping = (occupiedStates - fPop);
-  // here we save doping in 1/cm^3 because doping is never used 
-  // internally for calculations, with the exception of converting sigma->mu at the very end. 
-  // this is only for printing to file later. 
+  double doping = (occupiedStates - numElec(chemicalPotential, temperature, energies));
   doping *= spinFactor / volume / pow(distanceBohrToCm, 3);
   return doping;
 }

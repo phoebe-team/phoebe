@@ -36,14 +36,6 @@ class StatisticsSweep {
   explicit StatisticsSweep(Context &context,
                            FullBandStructure *fullBandStructure = nullptr);
 
-  /** Copy constructor
-   */
-  StatisticsSweep(const StatisticsSweep &that);
-
-  /** Copy assignment
-   */
-  StatisticsSweep &operator=(const StatisticsSweep &that);
-
   /** returns the CalcStatistics object containing temperature,
    * chemical potential and temperature, given an index on the number of
    * "calculations" = numTemperature*numChemicalPotentials.
@@ -79,9 +71,9 @@ class StatisticsSweep {
   int getNumTemperatures() const;
 
   /**
-   * Tells us which kind of bandstructure this statistics sweep matches. 
-   * The only time this matters is for the sake of chemical potentials. 
-   * @return Particle: the particle which was used to calculate the stat sweep. 
+   * Tells us which kind of bandstructure this statistics sweep matches.
+   * The only time this matters is for the sake of chemical potentials.
+   * @return Particle: the particle which was used to calculate the stat sweep.
   */
   inline Particle getParticle() const { return particle; }
 
@@ -95,45 +87,47 @@ class StatisticsSweep {
   **/
   void calcNumFreeCarriers(BaseBandStructure* bandStructure);
 
- protected:
+  /* Possibly these should be private, for now they are used in tests.   */
 
-  Particle particle;
-  int numCalculations = 0;
-  Eigen::MatrixXd infoCalculations;
-  int nTemp = 0;
-  int nChemPot = 0;
-  int nDop = 0;
-  bool isDistributed = false;
-  int dimensionality = 0;
-
-  // note: these three private methods are only meant to be used
-  // during the construction of this class, as they depend on energies
+  /** calculate number of electrons which would fill the bandstructure up to this chemical potential.
+  * @param chemPot: the chemical potential
+  * @param temp: the temperature
+  * @param energies: the energies local to this MPI process
+  * @return: number of electrons needed to fill bands up to this chemical potential
+  */
+  double numElec(const double &chemPot, const double &temp, const std::vector<double>& energies);
 
   /** Computes the electronic chemical potential, given the doping
    * concentration.
    */
   double findChemicalPotentialFromDoping(const double &doping,
-                                         const double &temperature);
+                                         const double &temperature, const std::vector<double>& energies);
 
   /** The opposite of the previous method, computes the doping concentration
    * given the electronic chemical potential.
    */
   double findDopingFromChemicalPotential(const double &chemicalPotential,
-                                         const double &temperature);
+                                         const double &temperature, const std::vector<double>& energies);
 
-  // Auxiliary function for finding the chemical potential.
-  double fPop(const double &chemPot, const double &temp);
+ protected:
 
-  // this block is temporary variables for electronic calculations
-  const int maxIter = 100;
-  int numPoints = 0;
-  int numBands = 0;
-  std::vector<double> energies;
+  static const int maxIter = 100;
+  double precision = 1.0e-8; 
+
+  Particle particle;
+  Eigen::MatrixXd infoCalculations;
+
+  int numCalculations = 0, nTemp = 0, nChemPot = 0, nDop = 0;
+  bool isDistributed = false;
+  int dimensionality;
+
+  int numPoints, numBands;
   double numElectronsDoped = 0.;
   double volume = 0.;
-  double spinFactor = 0.;
+  double spinFactor = 1.;
   double occupiedStates = 0.;
   double fermiLevel = 0.;
+
 };
 
 #endif

@@ -202,11 +202,9 @@ double StatisticsSweep::numElec(const double &chemPot, const double &temp, const
 
   // numElec = 1/NK \sum_\mu FermiDirac(\mu) - N
   double numElec = 0.;
-  int numStates = int(energies.size());
 
   #pragma omp parallel for reduction(+:numElec)
-  for (int is = 0; is < numStates; is++) {
-    //double x = energies[is];
+  for (int is = 0; is < int(energies.size()); is++) {
     numElec += particle.getPopulation(energies[is], temp, chemPot);
   }
   numElec /= double(numPoints);
@@ -233,8 +231,6 @@ StatisticsSweep::findChemicalPotentialFromDoping(const double &doping,
 
   numElectronsDoped = occupiedStates - doping * volume * pow(distanceBohrToCm, 3) / spinFactor;
 
-  std::cout << "num el doped " << numElectronsDoped << std::endl;
-
   // bisection method: I need to find the root of N - \int fermi dirac = 0
   // initial guess
   double chemicalPotential = fermiLevel;
@@ -257,9 +253,6 @@ StatisticsSweep::findChemicalPotentialFromDoping(const double &doping,
   // if we are looking for the fermi level at T=0 and n=0, we have a corner case
   // when we have completely empty bands or completely full bands.
   if (doping == 0. && temperature == 0.) {// case of computing fermi level
-
-    std::cout << "doping temperature " <<std::endl;
-
     if (numElectronsDoped == 0.) {
       if(energies.size() > 0) fermiLevel = *min_element(energies.begin(), energies.end());
       return fermiLevel;
@@ -273,11 +266,10 @@ StatisticsSweep::findChemicalPotentialFromDoping(const double &doping,
   // if this is a weird case where this processor has zero
   // states, the below lines will cause a seg fault
   if(energies.size() > 0) {
-    // I choose the following (generous) boundaries
-    mu_X1 = *min_element(energies.begin(), energies.end()) - 1.;
-    mu_X2 = *max_element(energies.begin(), energies.end()) + 1.;
     // note: +-1 Ry = 13 eV should work for most dopings and temperatures,
     // even in corner cases
+    mu_X1 = *min_element(energies.begin(), energies.end()) - 1.;
+    mu_X2 = *max_element(energies.begin(), energies.end()) + 1.;
   }
 
   // if energies are distributed, each process needs to have the global

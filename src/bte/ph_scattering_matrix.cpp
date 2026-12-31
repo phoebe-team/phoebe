@@ -100,16 +100,16 @@ void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
 
   if(!context.getElphFileName().empty()) {
 
-    // output the phph linewidths -- getLinewidths removes sym factors as needed 
-    if(matrixCase != matrixVectorProduct) getLinewidths(*linewidth).outputToJSON("rta_phph_relaxation_times.json", outerBandStructure);
-    
-    // Phonon scattering matrix is by default constructured without symmetrization factors 
-    // as in, it's A from Fugallo et al. 
-    
-    // in the ph only case, the matrix is constructed without symmetrization. 
-    // here, phel is constructed that way as well. Inside phel scattering, it's only 
-    // going to add symmetrization if the matrix is coupled. 
-    
+    // output the phph linewidths -- getLinewidths removes sym factors as needed
+    if(matrixCase != matrixVectorProduct) getLinewidths(*linewidth).outputToJSON("rta_phph_relaxation_times.json", outerBandStructure, context);
+
+    // Phonon scattering matrix is by default constructured without symmetrization factors
+    // as in, it's A from Fugallo et al.
+
+    // in the ph only case, the matrix is constructed without symmetrization.
+    // here, phel is constructed that way as well. Inside phel scattering, it's only
+    // going to add symmetrization if the matrix is coupled.
+
     mpi->barrier(); // need to finish this before adding phel scattering
 
     // later add these to the linewidths
@@ -142,8 +142,8 @@ void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
     // output these phel linewidths (these do not need "getLinewidths")
     // as phel does not recieve a symmetrization factor        
     if(matrixCase != matrixVectorProduct) {
-      phelLinewidths->outputToJSON("rta_phel_relaxation_times.json", outerBandStructure);
-      // add the phel data to the final linewidth data 
+      phelLinewidths->outputToJSON("rta_phel_relaxation_times.json", outerBandStructure, context);
+      // add the phel data to the final linewidth data
       linewidth->data = linewidth->data + phelLinewidths->data;
     }
 
@@ -247,10 +247,10 @@ void PhScatteringMatrix::builder(std::shared_ptr<VectorBTE> linewidth,
   // write RTA times to output
   // getLinewidths will remove symmetrization factors, preparing these times to be output. 
   if(matrixCase != matrixVectorProduct) {
-    getLinewidths(*linewidth).outputToJSON("rta_ph_relaxation_times.json", outerBandStructure);
-    if(outputUNTimes) { 
-      getLinewidths(*internalDiagonalNormal).outputToJSON("rta_ph_N_relaxation_times.json", outerBandStructure); 
-      getLinewidths(*internalDiagonalUmklapp).outputToJSON("rta_ph_U_relaxation_times.json", outerBandStructure); 
+    getLinewidths(*linewidth).outputToJSON("rta_ph_relaxation_times.json", outerBandStructure, context);
+    if(outputUNTimes) {
+      getLinewidths(*internalDiagonalNormal).outputToJSON("rta_ph_N_relaxation_times.json", outerBandStructure, context);
+      getLinewidths(*internalDiagonalUmklapp).outputToJSON("rta_ph_U_relaxation_times.json", outerBandStructure, context);
     }
   }
 }

@@ -286,11 +286,11 @@ VectorBTE VectorBTE::reciprocal() const {
   return newPopulation;
 }
 
-void VectorBTE::outputToJSON(const std::string &outFileName, BaseBandStructure& outerBandStructure) {
-  
-  // NOTE: this is a little dangerous, one has to remember to remove 
-  // symmetrization factors to get something sensible to output... 
-  
+void VectorBTE::outputToJSON(const std::string& outFileName, BaseBandStructure& outerBandStructure, const Context& context) {
+
+  // NOTE: this is a little dangerous, one has to remember to remove
+  // symmetrization factors to get something sensible to output...
+
   if (!mpi->mpiHead())  return;
   
   std::string particleType;
@@ -391,8 +391,9 @@ void VectorBTE::outputToJSON(const std::string &outFileName, BaseBandStructure& 
   output["chemicalPotentialUnit"] = "eV";
   if (particle.isElectron()) {
     output["dopingConcentrations"] = dopings;
+    // unfortunately this context use is needed because vector BTE for lifetimes has dim = 1...
     output["dopingConcentrationUnit"] =
-        "cm$^{-" + std::to_string(dimensionality) + "}$";
+        "cm$^{-" + std::to_string(context.getDimensionality()) + "}$";
   }
   output["linewidths"] = outLinewidths;
   output["linewidthsUnit"] = energyUnit;

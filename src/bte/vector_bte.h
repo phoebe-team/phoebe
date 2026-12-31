@@ -140,8 +140,8 @@ public:
 
   /** Output the contents of a vector BTE object to a JSON file 
    */
-  void outputToJSON(const std::string &outFileName, BaseBandStructure& outerBandStructure);
-  
+  void outputToJSON(const std::string &outFileName, BaseBandStructure& outerBandStructure, const Context& context);
+
   /** raw buffer containing the values of the vector
  *  The matrix has size (numCalculations, numStates), where numCalculations is the number
  *  of pairs of temperature and chemical potentials, and numStates is the

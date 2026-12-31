@@ -216,6 +216,9 @@ void outputRelaxonDeltaPopToHDF5(ParallelMatrix<double>& eigenvectors,
   for (int i = 0; i < dimensionality; i++) {
       deltaPop[i] = Eigen::MatrixXd::Zero(numPoints, numBands);
   }
+  // empty container for energies, so that we can output this too
+  Eigen::MatrixXd energies = Eigen::MatrixXd::Zero(numPoints, numBands);
+  Eigen::MatrixXd popFac = Eigen::MatrixXd::Zero(numPoints, numBands);
 
   if(mpi->mpiHead()) std::cout << "Writing \u03B4" << (particle.isElectron() ? "f" : "n") << keyname << " to file." << std::endl;
 
@@ -242,16 +245,21 @@ void outputRelaxonDeltaPopToHDF5(ParallelMatrix<double>& eigenvectors,
     if(particle.isPhonon() && en < phEnergyCutoff) { continue; }
     double sqrtPop = sqrt(particle.getPopPopPm1(en, kBT, mu));
 
+    energies(ik.get(),ib.get()) = en;
+    popFac(ik.get(),ib.get()) = sqrtPop;
+
     for (int i = 0; i < dimensionality; i++) {
-      deltaPop[i](ik.get(), ib.get()) += coeff * sqrtPop * V(alpha, i) * eigenvectors(iBte, alpha) / eigenvalues(alpha);
+      deltaPop[i](ik.get(), ib.get()) += coeff * sqrtPop *  eigenvectors(iBte, alpha) * V(alpha, i) / eigenvalues(alpha);
     }
   }
-
   // normalize
   for (int i = 0; i < dimensionality; i++) {
     mpi->allReduceSum(&deltaPop[i]);
-    deltaPop[i] *= sqrt(volume /spinFac);
+    deltaPop[i] *= sqrt(numPoints * volume / spinFac);
   }
+  mpi->allReduceSum(&energies);
+  mpi->allReduceSum(&popFac);
+  energies *= energyRyToEv;
 
   // call helper to collect wavevectors in output friendly format
   Eigen::MatrixXd wavevectors = prepareWavevectorList(bandStructure);
@@ -267,9 +275,12 @@ void outputRelaxonDeltaPopToHDF5(ParallelMatrix<double>& eigenvectors,
     for (int i = 0; i < dimensionality; i++) {
       H5Easy::dump(file, prefix+keyname+xyz[i], deltaPop[i]);
     }
+    H5Easy::dump(file, "/sqrtPopulationFactor", popFac, append ? H5Easy::DumpMode::Overwrite : H5Easy::DumpMode::Create);
+    H5Easy::dump(file, "/energies_eV", energies, append ? H5Easy::DumpMode::Overwrite : H5Easy::DumpMode::Create);
     H5Easy::dump(file, "/wavevectorCoordinatesCartesianWS", wavevectors, append ? H5Easy::DumpMode::Overwrite : H5Easy::DumpMode::Create);
     H5Easy::dump(file, "/numPoints", numPoints, append ? H5Easy::DumpMode::Overwrite : H5Easy::DumpMode::Create);
     H5Easy::dump(file, "/numBands", numBands, append ? H5Easy::DumpMode::Overwrite : H5Easy::DumpMode::Create);
+    H5Easy::dump(file, "/volume", volume * std::pow(distanceBohrToAng,dimensionality), append ? H5Easy::DumpMode::Overwrite : H5Easy::DumpMode::Create);
   }
 }
 

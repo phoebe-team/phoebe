@@ -793,11 +793,8 @@ void CoupledCoefficients::outputDuToJSON(
       }
     }
   }
-  mpi->allReduceSum(&Du);
-  mpi->allReduceSum(&DuEl);
-  mpi->allReduceSum(&DuPh);
-  mpi->allReduceSum(&DuDragPh);
-  mpi->allReduceSum(&DuDragEl);
+  for(auto Du_ref : {&Du, &DuEl, &DuPh, &DuDragPh, &DuDragEl})
+    mpi->allReduceSum(Du_ref);
 
   if (context.getUseUpperTriangle()) {
     DuDragEl = DuDragPh;
@@ -862,12 +859,10 @@ void CoupledCoefficients::outputDuToJSON(
       }
     }
   }
-  mpi->allReduceSum(&Wji0);
-  mpi->allReduceSum(&Wjie);
-  mpi->allReduceSum(&phWji0);
-  mpi->allReduceSum(&elWji0);
-  mpi->allReduceSum(&theta0_phi);
-  mpi->allReduceSum(&theta_e_phi);
+  for(auto Wij : {&Wji0, &Wjie, &phWji0, &elWji0})
+    mpi->allReduceSum(Wij);
+  for(auto theta_phi : {&theta0_phi, &theta_e_phi})
+    mpi->allReduceSum(theta_phi);
 
   // TODO we should fix this all
   /*if(isSymmetrized) {

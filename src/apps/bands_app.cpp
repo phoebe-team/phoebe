@@ -23,9 +23,7 @@ void PhononBandsApp::run(Context &context) {
   }
 
   // Read the necessary input files
-  auto tup = Parser::parsePhHarmonic(context);
-  auto crystal = std::get<0>(tup);
-  auto phononH0 = std::get<1>(tup);
+  auto [crystal, phononH0] = Parser::parsePhHarmonic(context);
 
   // first we compute the band structure on the fine grid
   Points pathPoints(crystal, context.getPathExtrema(), context.getDeltaPath());
@@ -34,7 +32,7 @@ void PhononBandsApp::run(Context &context) {
   FullBandStructure fullBandStructure =
       phononH0.populate(pathPoints, withVelocities, withEigenvectors);
 
-  // output the contents of the band structure to file 
+  // output the contents of the band structure to file
   outputBandsToJSON(fullBandStructure, context, pathPoints,
                     "phonon_bands.json");
 

@@ -167,8 +167,7 @@ void TransportCoefficients::calcFromRelaxons(const Eigen::VectorXd &eigenvalues,
   // TODO Output velocities to file -------------------------------------------------
 
   // local copies for linear algebra ops with eigen
-  Eigen::Matrix3d sigmaLocal = Eigen::Matrix3d::Zero();
-  Eigen::Matrix3d sigmaS = Eigen::Matrix3d::Zero();
+  Eigen::Matrix3d sigmaLocal, sigmaS = Eigen::Matrix3d::Zero();
 
   // containers to calculate the specific contributions to the transport tensors
   Eigen::Tensor<double, 3> kappaContrib(numRelaxons, 3, 3), sigmaContrib(numRelaxons, 3, 3), sigmaSContrib(numRelaxons, 3, 3);
